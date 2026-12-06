@@ -2030,3 +2030,7 @@ Same owed rules as `src/utils/campaignSummary.js`, 78 in scope / 72 evaluable. S
 ## 2026-12-06 — H1 close vs. missing C-level scores (read-only)
 
 Owner asked whether C-level scores entered during H2 would be averaged into a closed H1. Live `API: Manage Periods` and `API: Submit Evaluation` read from `workflow_entity`: no. Close reads only scores stored with H1's `period_id`, drops empty `c_level_only` cells from `final_rating` and `bonus_index`, and is irreversible; later scores go to H2's `period_id`. H1 `c_level_direct` = 0 today, so closing now freezes H1 without criteria 1 and 10 (6.6 of 19.8 weight). Recommendation: C-level scores H1 first, then close. BUG-084 filed (close does not warn). Report: `docs/H1_CLOSE_CLEVEL_CHECK_2026-12-06.md`.
+
+## 2026-12-06 — BUG-084 fixed: close refuses while C-level cells are empty
+
+`POST /api/periods/close` now answers 409 `CLEVEL_COVERAGE_INCOMPLETE` (counts + names) unless `acknowledge_clevel_gap: true`; `/admin/periods` modal shows the gap and requires a checkbox. Tests 478/478. Live H1 rows (read-only): refusal at 0/72; acknowledged INSERT byte-identical to the pre-change node. Deployed: `API: Manage Periods` updatedAt `2026-12-06T16:56:08.536Z` (backup in `backups/2026-12-06-bug084/`), frontend `20261206T165621Z`. Live data unchanged (190/648/0/0, H1 active). Not verified: the 409 through the n8n runtime and the modal in a browser (would require pressing close on live H1). Report: `docs/H1_CLOSE_CLEVEL_CHECK_2026-12-06.md`.

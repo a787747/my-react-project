@@ -52,3 +52,50 @@ H1 may stay active as long as needed (D-0820-14).
 ## Filed
 
 BUG-084 — close does not warn when `c_level_only` cells are empty.
+
+---
+
+## Fix (same day, owner asked «поправь BUG-084»)
+
+**Behaviour.** `POST /api/periods/close` answers **409 `CLEVEL_COVERAGE_INCOMPLETE`** while any
+participant who is in scope, `can_be_evaluated`, not `admin`, and has at least one `c_level_only`
+cell, has an empty `c_level_only` cell. The body carries `clevel_coverage {evaluable, complete,
+missing}` and `clevel_missing [{user_id, full_name}]`. Close proceeds only with
+`acknowledge_clevel_gap: true` (literal boolean). A successful close returns `clevel_coverage`.
+The check runs in `Compute Close Results` before any SQL is built, so a refusal writes nothing.
+`/admin/periods`: the close modal shows the counts, a collapsible list of names, and a checkbox
+«Понимаю и закрываю период без недостающих оценок C-level»; the submit stays disabled until the
+name is typed **and**, if a gap was reported, the box is ticked.
+
+Design choice (mine, reversible): an override rather than a hard block, because closing without
+C-level can be a legitimate owner decision; the irreversible step now requires knowing the gap.
+
+**Changed:** `scripts/build_route_guard_workflows.py` (Validate Period Close passes the flag; dataset
+adds `u.full_name`, `u.can_be_evaluated`; compute adds the check; format returns coverage),
+`src/pages/AdminPeriods.jsx`, tests `periodsHierarchy.test.js` (+4), `moneyScreenGuards.test.js`
+(literal-shape assertion updated to the new state shape, intent kept), new
+`scripts/deploy_clevel_close_guard.py`. Commit `4002e4c`.
+
+**Before editing:** the generator output equalled live node-for-node (70/70, parameters, credentials);
+the tracked `route_guard_h1/manage-periods.json` is stale (three nodes behind live) — BUG-045 pattern.
+
+**Proof.**
+- `npm test` 478/478. ESLint could not run: `@eslint/js` missing from local `node_modules` (environment, not this change). `vite build` ran inside the deploy script.
+- Live H1 rows, read-only (`default_transaction_read_only=on`): old and new close-dataset SQL each
+  return 89 rows. New compute without flag → 409, coverage **0 / 72**, 72 names, no SQL.
+  New compute with flag → INSERT SQL **byte-identical** to the live pre-change node's output on the
+  same rows (in scope 78, no-data 6). Money-neutral.
+- Deploy: backup `backups/2026-12-06-bug084/manage_periods_live_before_20261206T165608Z.json`;
+  `API: Manage Periods` updatedAt `2026-08-26T08:52:44.784Z` → **`2026-12-06T16:56:08.536Z`**, active
+  before/after, live graph equals generator after PUT, Auth Guard `2026-08-18T16:34:30.674Z`
+  unchanged; 37 active workflows. Public `GET /api/periods` and `POST /api/periods/close` → 401
+  `TOKEN_MISSING`. Frontend release **`20261206T165621Z`** (rollback `20260906T135041Z`), bundle
+  `AdminPeriods-CogSohNQ.js` carries the new code.
+- Live data after: evaluations 190, scores 648, corrections 0, period_results 0, H1 `active/true`.
+
+**Not verified:** the 409 through the real n8n runtime and the modal in a browser. Triggering it on
+live means calling close on H1; if the guard failed at runtime, H1 would close irreversibly. Not
+done. Worst case of a runtime failure equals the pre-fix behaviour. A stand proof would close this.
+
+**Residual:** the acknowledgement is not persisted (no column records that a close was acknowledged
+with a gap); `closed_by` and `closed_at` are. Adding it needs a migration.

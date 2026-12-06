@@ -3,9 +3,9 @@
 ## Statistics
 | Status | Count |
 |--------|-------|
-| 🔴 Open | 34 |
+| 🔴 Open | 33 |
 | 🟡 In Progress | 0 |
-| 🟢 Closed | 49 |
+| 🟢 Closed | 50 |
 
 ---
 
@@ -908,7 +908,7 @@
 - Source: `docs/PROD_API_DOWN_2026-12-06.md`.
 
 ### BUG-084: Period close freezes results with zero C-level scores and does not warn
-- Status: 🔴 OPEN
+- Status: 🟢 CLOSED (2026-12-06 16:56 UTC — close answers 409 `CLEVEL_COVERAGE_INCOMPLETE` unless `acknowledge_clevel_gap: true`; modal shows counts, names, checkbox. Runtime 409 not triggered on live — see report)
 - Severity: ⚠️ High (money; irreversible once pressed)
 - Location: live `API: Manage Periods` (`M9ljMDdO1mIl8m1h`), nodes `Build Close Dataset Query` (preconditions) and `Compute Close Results` (`finalOf`); `/admin/periods` close modal.
 - Description: close checks only not-found / container / already-closed / annual / not-active / zero participants. A `c_level_only` cell without a C-level score is `null` and is silently dropped from `final_rating` and `bonus_index`. On 2026-12-06 H1 has `c_level_direct` = 0, so a close today freezes every row without criteria 1 (5.00) and 10 (1.60). Scores entered later go to H2's `period_id`; H1 cannot be reopened.
