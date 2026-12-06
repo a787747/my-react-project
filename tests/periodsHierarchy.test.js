@@ -531,3 +531,77 @@ test("a child ending on the parent's last day is accepted, an unknown verdict is
     assert.equal(refused.body.error, "CHILD_DATES_OUTSIDE_PARENT");
   }
 });
+
+// ── BUG-084: close refuses while C-level cells are empty ──────────────────
+
+const CLEVEL_ROW = (userId, cLevel1, cLevel10, extra = {}) => ({
+  user_id: userId,
+  full_name: `Person ${userId}`,
+  role: "employee",
+  can_be_evaluated: true,
+  is_in_scope: true,
+  has_data: true,
+  grade_coefficient: "1.00",
+  rating_manager: "6.00",
+  rating_upward: null,
+  rating_c_level_direct: null,
+  rating_self: null,
+  criteria: [
+    CRIT(1, null, { cLevelOnly: true, weight: "5.00", cLevelScore: cLevel1 }),
+    CRIT(3, 6),
+    CRIT(10, null, { cLevelOnly: true, weight: "1.60", cLevelScore: cLevel10 }),
+  ],
+  ...extra,
+});
+
+test("BUG-084: close refuses with 409 when a C-level-evaluable person has an empty c_level_only cell", () => {
+  const prev = { ok: true, period_id: 2, actor_id: 2, evaluation_count: 5 };
+  const rows = [
+    CLEVEL_ROW(10, 8, 7),                 // complete
+    CLEVEL_ROW(11, 8, null),              // partial → missing
+    CLEVEL_ROW(12, null, null),           // none → missing
+    CLEVEL_ROW(13, null, null, { is_in_scope: false }),       // out of scope: not counted
+    CLEVEL_ROW(14, null, null, { can_be_evaluated: false }),  // read-only trio shape: not counted
+    CLEVEL_ROW(15, null, null, { role: "admin" }),            // admin: not counted
+  ];
+  const out = runComputeNode(prev, rows).json;
+  assert.equal(out.http_status, 409);
+  assert.equal(out.sql, undefined, "a refusal must carry no SQL");
+  assert.equal(out.body.error, "CLEVEL_COVERAGE_INCOMPLETE");
+  assert.deepEqual(out.body.clevel_coverage, { evaluable: 3, complete: 1, missing: 2 });
+  assert.deepEqual(out.body.clevel_missing.map((m) => m.user_id), [11, 12]);
+  assert.equal(out.body.clevel_missing[0].full_name, "Person 11");
+});
+
+test("BUG-084: an explicit acknowledgement closes with exactly the numbers it would have stored anyway", () => {
+  const rows = [CLEVEL_ROW(10, 8, 7), CLEVEL_ROW(11, 8, null)];
+  const acked = runComputeNode(
+    { ok: true, period_id: 2, actor_id: 2, evaluation_count: 2, acknowledge_clevel_gap: true }, rows).json;
+  assert.equal(acked.ok, true);
+  assert.deepEqual(acked.clevel_coverage, { evaluable: 2, complete: 1, missing: 1 });
+  // person 11: criterion 10 empty → dropped, never a zero: final = mean(8, 6) = 7; index = 8×5 + 6×1 = 46
+  assert.ok(acked.sql.includes("(11, true, true, 6.00, NULL, NULL, NULL, 7.0000, 46.0000)"),
+    `partial row mismatch: ${acked.sql.match(/\(11,[^)]*\)/)?.[0]}`);
+  // only a literal true acknowledges
+  for (const flag of ["true", 1, "yes", undefined]) {
+    const refused = runComputeNode(
+      { ok: true, period_id: 2, actor_id: 2, evaluation_count: 2, acknowledge_clevel_gap: flag }, rows).json;
+    assert.equal(refused.http_status, 409, `flag ${JSON.stringify(flag)} must not acknowledge`);
+  }
+});
+
+test("BUG-084: full coverage closes without any acknowledgement", () => {
+  const out = runComputeNode({ ok: true, period_id: 2, actor_id: 2, evaluation_count: 2 },
+    [CLEVEL_ROW(10, 8, 7), CLEVEL_ROW(12, 5, 6)]).json;
+  assert.equal(out.ok, true);
+  assert.deepEqual(out.clevel_coverage, { evaluable: 2, complete: 2, missing: 0 });
+});
+
+test("BUG-084: the acknowledgement flag travels Validate → Dataset; the dataset carries the inputs", () => {
+  assert.ok(jsOf("Validate Period Close").includes("acknowledge_clevel_gap: body.acknowledge_clevel_gap === true"));
+  const build = jsOf("Build Close Dataset Query");
+  assert.ok(build.includes("acknowledge_clevel_gap: prev.acknowledge_clevel_gap === true"));
+  assert.ok(build.includes("u.can_be_evaluated"), "dataset must carry can_be_evaluated");
+  assert.ok(build.includes("u.full_name"), "dataset must carry the name for the refusal list");
+  assert.ok(jsOf("Format Close Response").includes("clevel_coverage: prev.clevel_coverage"));
+});

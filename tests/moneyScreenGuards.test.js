@@ -111,16 +111,26 @@ test('closing a period is confirmed by typing its name, not by window.confirm', 
     /window\.confirm\(\s*\n?\s*`Закрыть период/,
     'the close confirmation must no longer be a one-click confirm'
   );
-  assert.match(periods, /closeModal, setCloseModal\] = useState\(\{ open: false, period: null, typed: '' \}\)/);
+  assert.match(periods, /closeModal, setCloseModal\] = useState\(CLOSE_MODAL_EMPTY\)/);
   assert.match(
     periods,
-    /closeModal\.typed\.trim\(\) !== period\.name/,
-    'the handler must refuse a mismatched name'
+    /const closeModalReady = \(\) =>\s*closeModal\.typed\.trim\(\) === closeModal\.period\?\.name &&\s*\(!closeModal\.clevelGap \|\| closeModal\.clevelAck\)/,
+    'ready = typed name matches AND (no C-level gap OR the gap is acknowledged) — BUG-084'
   );
   assert.match(
     periods,
-    /disabled=\{[\s\S]{0,200}closeModal\.typed\.trim\(\) !== closeModal\.period\?\.name/,
+    /if \(!period \|\| !closeModalReady\(\)\)/,
+    'the handler must refuse a mismatched name or an unacknowledged gap'
+  );
+  assert.match(
+    periods,
+    /disabled=\{[\s\S]{0,200}!closeModalReady\(\)/,
     'the submit button stays disabled until the name matches'
+  );
+  assert.match(
+    periods,
+    /payload\.acknowledge_clevel_gap = true/,
+    'the acknowledgement is sent only from the explicit checkbox path'
   );
   assert.match(periods, /Действие необратимо/, 'the modal must still say the action is irreversible');
 });

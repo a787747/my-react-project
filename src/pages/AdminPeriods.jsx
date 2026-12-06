@@ -105,7 +105,8 @@ const AdminPeriods = ({ user }) => {
   const [reparenting, setReparenting] = useState(false);
 
   // Close modal: закрытие необратимо, поэтому подтверждение — ввод названия
-  const [closeModal, setCloseModal] = useState({ open: false, period: null, typed: '' });
+  const CLOSE_MODAL_EMPTY = { open: false, period: null, typed: '', clevelGap: null, clevelAck: false };
+  const [closeModal, setCloseModal] = useState(CLOSE_MODAL_EMPTY);
 
   // Invite token states
   const [generatingInvite, setGeneratingInvite] = useState(false);
@@ -202,8 +203,12 @@ const AdminPeriods = ({ user }) => {
     if (!period || !period.is_active || isContainer(period)) {
       return;
     }
-    setCloseModal({ open: true, period, typed: '' });
+    setCloseModal({ ...CLOSE_MODAL_EMPTY, open: true, period });
   };
+
+  const closeModalReady = () =>
+    closeModal.typed.trim() === closeModal.period?.name &&
+    (!closeModal.clevelGap || closeModal.clevelAck);
 
   /**
    * Закрытие необратимо: маршрута на переоткрытие нет, period_results никто
@@ -214,22 +219,33 @@ const AdminPeriods = ({ user }) => {
   const handleClose = async (e) => {
     e.preventDefault();
     const period = closeModal.period;
-    if (!period || closeModal.typed.trim() !== period.name) {
+    if (!period || !closeModalReady()) {
       return;
     }
     const periodId = period.id;
     try {
       setClosing(periodId);
-      const response = await apiClient.post(API_ENDPOINTS.PERIODS_CLOSE, { period_id: periodId });
+      const payload = { period_id: periodId };
+      if (closeModal.clevelGap && closeModal.clevelAck) {
+        payload.acknowledge_clevel_gap = true;
+      }
+      const response = await apiClient.post(API_ENDPOINTS.PERIODS_CLOSE, payload);
       const body = response.data || {};
+      const coverage = body.clevel_coverage;
       alert(
         body.already_closed
           ? body.message
-          : `Период закрыт. Сохранено результатов: ${body.results_stored} (в охвате: ${body.in_scope}, без данных: ${body.no_data}).`
+          : `Период закрыт. Сохранено результатов: ${body.results_stored} (в охвате: ${body.in_scope}, без данных: ${body.no_data}).` +
+            (coverage ? ` Оценка C-level: ${coverage.complete} из ${coverage.evaluable}.` : '')
       );
-      setCloseModal({ open: false, period: null, typed: '' });
+      setCloseModal(CLOSE_MODAL_EMPTY);
       await fetchPeriods();
     } catch (error) {
+      const data = error.response?.data;
+      if (error.response?.status === 409 && data?.error === 'CLEVEL_COVERAGE_INCOMPLETE') {
+        setCloseModal((current) => ({ ...current, clevelGap: data, clevelAck: false }));
+        return;
+      }
       logger.error('Ошибка закрытия периода:', error);
       alert(handleApiError(error));
     } finally {
@@ -925,7 +941,7 @@ const AdminPeriods = ({ user }) => {
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setCloseModal({ open: false, period: null, typed: '' })}
+                  onClick={() => setCloseModal(CLOSE_MODAL_EMPTY)}
                   className="p-2 hover:bg-gray-100 rounded-full transition-colors"
                 >
                   <X className="w-6 h-6 text-gray-400" />
@@ -953,11 +969,45 @@ const AdminPeriods = ({ user }) => {
                   value={closeModal.typed}
                   onChange={(e) => setCloseModal({ ...closeModal, typed: e.target.value })}
                 />
+                {closeModal.clevelGap && (
+                  <div className="bg-amber-50 border border-amber-300 rounded-lg p-4 text-sm text-amber-900 space-y-3">
+                    <p className="font-semibold">
+                      Оценка C-level заполнена у {closeModal.clevelGap.clevel_coverage?.complete} из{' '}
+                      {closeModal.clevelGap.clevel_coverage?.evaluable} сотрудников.
+                    </p>
+                    <p>
+                      Без неё критерии C-level не войдут в итоговый балл и бонусный индекс этого
+                      периода. Оценки C-level, поставленные после закрытия, попадут в следующий
+                      период и сюда не вернутся.
+                    </p>
+                    {closeModal.clevelGap.clevel_missing?.length > 0 && (
+                      <details>
+                        <summary className="cursor-pointer font-medium">
+                          Без полной оценки C-level: {closeModal.clevelGap.clevel_missing.length}
+                        </summary>
+                        <ul className="mt-2 max-h-40 overflow-y-auto list-disc pl-5">
+                          {closeModal.clevelGap.clevel_missing.map((person) => (
+                            <li key={person.user_id}>{person.full_name || `id ${person.user_id}`}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                    <label className="flex items-start gap-2 font-medium">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5"
+                        checked={closeModal.clevelAck}
+                        onChange={(e) => setCloseModal({ ...closeModal, clevelAck: e.target.checked })}
+                      />
+                      Понимаю и закрываю период без недостающих оценок C-level
+                    </label>
+                  </div>
+                )}
               </div>
               <div className="p-6 border-t border-gray-100 bg-gray-50 flex justify-end gap-3">
                 <button
                   type="button"
-                  onClick={() => setCloseModal({ open: false, period: null, typed: '' })}
+                  onClick={() => setCloseModal(CLOSE_MODAL_EMPTY)}
                   className="px-5 py-2.5 text-gray-700 font-medium hover:bg-gray-200 rounded-lg transition-colors"
                 >
                   Отмена
@@ -965,8 +1015,7 @@ const AdminPeriods = ({ user }) => {
                 <button
                   type="submit"
                   disabled={
-                    closing === closeModal.period?.id ||
-                    closeModal.typed.trim() !== closeModal.period?.name
+                    closing === closeModal.period?.id || !closeModalReady()
                   }
                   className="flex items-center gap-2 px-5 py-2.5 bg-red-600 text-white font-medium rounded-lg hover:bg-red-700 transition-colors shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
                 >

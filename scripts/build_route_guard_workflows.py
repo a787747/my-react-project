@@ -4740,6 +4740,7 @@ return {
     ok: true,
     period_id: periodId,
     actor_id: Number(guard.identity.id),
+    acknowledge_clevel_gap: body.acknowledge_clevel_gap === true,
     sql: `
       SELECT
         t.id AS target_id,
@@ -4812,6 +4813,8 @@ SELECT
   epp.user_id,
   epp.is_in_scope,
   u.role,
+  u.full_name,
+  u.can_be_evaluated,
   g.coefficient AS grade_coefficient,
   (SELECT ROUND(AVG(e.calculated_score)::numeric, 2)
      FROM performance_db.evaluations e
@@ -4958,6 +4961,7 @@ return {
     ok: true,
     period_id: periodId,
     actor_id: prev.actor_id,
+    acknowledge_clevel_gap: prev.acknowledge_clevel_gap === true,
     evaluation_count: Number(check.evaluation_count),
     sql: `
 """ + PERIODS_CLOSE_DATASET_SQL + """
@@ -4980,6 +4984,45 @@ if (rows.length === 0) {
 }
 const periodId = Number(prev.period_id);
 const actorId = Number(prev.actor_id);
+
+// BUG-084: an empty c_level_only cell is dropped from final_rating and
+// bonus_index, and a C-level score filed after close lands in the next period.
+// Close therefore refuses while any C-level-evaluable participant has an empty
+// c_level_only cell, unless the admin explicitly acknowledged the gap.
+const isTrue = (value) => value === true || value === 'true';
+const clevelEvaluable = [];
+const clevelMissing = [];
+for (const row of rows) {
+  if (!isTrue(row.is_in_scope) || row.can_be_evaluated === false
+      || row.can_be_evaluated === 'false' || row.role === 'admin') continue;
+  const cells = (row.criteria || []).filter((crit) => crit.c_level_only);
+  if (cells.length === 0) continue;
+  clevelEvaluable.push(row.user_id);
+  if (cells.some((crit) => crit.c_level_score == null)) {
+    clevelMissing.push({ user_id: Number(row.user_id), full_name: row.full_name || null });
+  }
+}
+const clevelCoverage = {
+  evaluable: clevelEvaluable.length,
+  complete: clevelEvaluable.length - clevelMissing.length,
+  missing: clevelMissing.length,
+};
+if (clevelMissing.length > 0 && prev.acknowledge_clevel_gap !== true) {
+  return {
+    json: {
+      http_status: 409,
+      body: {
+        success: false,
+        error: 'CLEVEL_COVERAGE_INCOMPLETE',
+        message: `Оценка C-level заполнена у ${clevelCoverage.complete} из ${clevelCoverage.evaluable} сотрудников. ` +
+          'Без неё критерии C-level не войдут в итог и бонусный индекс этого периода, ' +
+          'а оценки C-level, поставленные после закрытия, попадут в следующий период.',
+        clevel_coverage: clevelCoverage,
+        clevel_missing: clevelMissing,
+      },
+    },
+  };
+}
 
 // matrixUtils.getCriterionFinalScore — the matrix final cell (D-0820-12).
 // `c_level_score` is now the MEAN across every C-level evaluator of that cell
@@ -5058,6 +5101,7 @@ return {
     period_id: periodId,
     in_scope_count: inScopeCount,
     no_data_count: noDataCount,
+    clevel_coverage: clevelCoverage,
     sql: `
 WITH target AS (
   SELECT id FROM performance_db.evaluation_periods
@@ -5127,6 +5171,7 @@ return {
       results_stored: Number(row.results_stored),
       in_scope: prev.in_scope_count,
       no_data: prev.no_data_count,
+      clevel_coverage: prev.clevel_coverage,
       message: 'Период закрыт; результаты сохранены',
     },
   },
