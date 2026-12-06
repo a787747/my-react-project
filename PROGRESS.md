@@ -2022,3 +2022,7 @@ deploy (rollback target `20260826T110433Z`).
 **Outcome:** `https://epe.sedamedical.com/` is HTTP 200, certificate valid until 2027-01-16. `GET /webhook/api/periods` is 502 because `n8n-n8n-1` crash-loops (`RestartCount` 51929) on `connect EHOSTUNREACH 172.18.0.4:5432`. `postgres_n8n` and `postgres_main` are pinned to MAC `02:42:ac:12:00:03`, and n8n's IP `.3` gets that same MAC, so the bridge cannot deliver database traffic. `epe_2026` reads 89 / 183 / 611 / 0 / 0; H1-2026 still active and started; last evaluation write 2026-10-20; backup `OK 2026-12-06T00:20:01Z`. No container was restarted.
 
 **Report:** `docs/PROD_API_DOWN_2026-12-06.md`.
+
+## 2026-12-06 — H1 coverage check, excluding C-level (read-only, 16:4x UTC)
+
+Same owed rules as `src/utils/campaignSummary.js`, 78 in scope / 72 evaluable. Self **70/72** (missing Merdan Rasulov 62, Zaman Hojayev 89 — both unregistered). Manager **71/72** (missing Muhammet Muhammedov 55 ← Jahan Hojayeva 45); Alexander's 7 entered 16:26–16:36Z, each complete for its applicable criteria. Upward **49/55** (missing 62, 84, 9, 6, 89, 14). Every manager evaluation has all its applicable criteria; all 70 self-reviews have 3/3. Finding: ten C-level-as-manager evaluations carry criteria 1/10 in the manager channel (BUG-074 live occurrence); `c_level_direct` is 0 for everyone.
