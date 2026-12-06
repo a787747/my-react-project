@@ -2026,3 +2026,7 @@ deploy (rollback target `20260826T110433Z`).
 ## 2026-12-06 — H1 coverage check, excluding C-level (read-only, 16:4x UTC)
 
 Same owed rules as `src/utils/campaignSummary.js`, 78 in scope / 72 evaluable. Self **70/72** (missing Merdan Rasulov 62, Zaman Hojayev 89 — both unregistered). Manager **71/72** (missing Muhammet Muhammedov 55 ← Jahan Hojayeva 45); Alexander's 7 entered 16:26–16:36Z, each complete for its applicable criteria. Upward **49/55** (missing 62, 84, 9, 6, 89, 14). Every manager evaluation has all its applicable criteria; all 70 self-reviews have 3/3. Finding: ten C-level-as-manager evaluations carry criteria 1/10 in the manager channel (BUG-074 live occurrence); `c_level_direct` is 0 for everyone.
+
+## 2026-12-06 — H1 close vs. missing C-level scores (read-only)
+
+Owner asked whether C-level scores entered during H2 would be averaged into a closed H1. Live `API: Manage Periods` and `API: Submit Evaluation` read from `workflow_entity`: no. Close reads only scores stored with H1's `period_id`, drops empty `c_level_only` cells from `final_rating` and `bonus_index`, and is irreversible; later scores go to H2's `period_id`. H1 `c_level_direct` = 0 today, so closing now freezes H1 without criteria 1 and 10 (6.6 of 19.8 weight). Recommendation: C-level scores H1 first, then close. BUG-084 filed (close does not warn). Report: `docs/H1_CLOSE_CLEVEL_CHECK_2026-12-06.md`.

@@ -3,7 +3,7 @@
 ## Statistics
 | Status | Count |
 |--------|-------|
-| 🔴 Open | 33 |
+| 🔴 Open | 34 |
 | 🟡 In Progress | 0 |
 | 🟢 Closed | 49 |
 
@@ -906,3 +906,12 @@
 - Why it matters: one redeploy or recreate landing on `.3` repeats the 11-day API outage with no alert.
 - How to fix: (a) add `ipv4_address: 172.18.0.10` for `n8n` under `networks: n8n_default` in the Portainer stack through the Portainer UI; (b) the owner of `postgres_main` recreates it without a pinned MAC; (c) later, move `postgres_n8n` off `postgres:latest` + anonymous volume onto a digest-pinned, named-volume definition. Add an external probe on `/webhook/api/periods` that alarms on anything except 401.
 - Source: `docs/PROD_API_DOWN_2026-12-06.md`.
+
+### BUG-084: Period close freezes results with zero C-level scores and does not warn
+- Status: 🔴 OPEN
+- Severity: ⚠️ High (money; irreversible once pressed)
+- Location: live `API: Manage Periods` (`M9ljMDdO1mIl8m1h`), nodes `Build Close Dataset Query` (preconditions) and `Compute Close Results` (`finalOf`); `/admin/periods` close modal.
+- Description: close checks only not-found / container / already-closed / annual / not-active / zero participants. A `c_level_only` cell without a C-level score is `null` and is silently dropped from `final_rating` and `bonus_index`. On 2026-12-06 H1 has `c_level_direct` = 0, so a close today freezes every row without criteria 1 (5.00) and 10 (1.60). Scores entered later go to H2's `period_id`; H1 cannot be reopened.
+- Why it matters: C-level counts for half the year in the annual index and rating; the owner gets no signal before the irreversible step.
+- How to fix: before the typed confirmation, show «в охвате N, из них с оценкой C-level M» and require an explicit acknowledgement (or a 409 `CLEVEL_COVERAGE_INCOMPLETE` with an override flag) when M < N among evaluable subjects.
+- Source: `docs/H1_CLOSE_CLEVEL_CHECK_2026-12-06.md`.
