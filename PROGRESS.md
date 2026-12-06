@@ -2015,7 +2015,7 @@ deploy (rollback target `20260826T110433Z`).
 
 ## 2026-12-06 — production check: portal up, API 502, data intact
 
-**Status:** 🔴 Diagnosed, not fixed. BUG-082 filed.
+**Status:** ✅ Fixed 16:13 UTC after owner approval (BUG-082 closed, BUG-083 filed for the residual trap). Fix: dumps to `backups/2026-12-06-mac-fix/`; `postgres_n8n` reconnected at `.4` with MAC `:04`; n8n reconnected at `.10` and restarted once; restart test of `postgres_n8n` kept `:04`. API 401 / login 401 with real DB read; data and archive counts unchanged; `postgres_main`, redis, Portainer OK. Text below is the pre-fix diagnosis.
 
 **What was checked (read-only):** public HTTPS, certificate, SSH, Caddy / n8n / `postgres_n8n`, n8n logs, bridge MAC/FDB, in-container counts, today's backup status.
 

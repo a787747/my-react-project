@@ -12,7 +12,7 @@
 | `postgres_n8n` | running since the same boot, 0 restarts. `pg_isready` on its socket: accepting. Host `127.0.0.1:5432` TCP open. Laptop tunnel `127.0.0.1:25432` open |
 | Backup | `/root/backups/epe/backup-epe-live.status` = `OK 2026-12-06T00:20:01Z` |
 
-`docker compose ps` in `/opt/epe-proxy` failed with "no configuration file provided". The Caddy container itself is running; the compose file is not required to see that.
+`docker compose ps` in `/opt/epe-proxy` failed with "no configuration file provided" only because the file is named `caddy-compose.yml` and needs `-f`. Not a fault.
 
 ## What is down
 
@@ -58,13 +58,29 @@ No row was updated.
 | last `evaluations.updated_at` | 2026-10-20 05:23:37Z |
 | last n8n `workflow_entity.updatedAt` | 2026-09-06 13:40:13Z |
 
-## Fix (not done)
+## Fix (done 2026-12-06, owner-approved)
 
-Do not stop or recreate `postgres_main`.
+Recon before acting changed the plan. `postgres_n8n` was created by plain `docker run` (no labels, `postgres:latest`, anonymous volume `a3bc67b0…`), so recreating it risked a different image and a lost volume binding. It was reconnected instead. `postgres_main` was also broken by the collision: `pg_isready -h 172.18.0.2` from the bridge had no response. It was not touched; the fix on our side repaired it.
 
-1. Fresh dump of `epe_2026` under `/root/backups/epe` (today's cron dump already exists; take another immediately before the recreate).
-2. Recreate **only** `postgres_n8n` on the same volume, same image, same publish `5432`, same network alias `postgres`, with MAC `02:42:ac:12:00:04`.
-3. Move `n8n-n8n-1` to a free address (proposed `172.18.0.10`) so its auto MAC is `02:42:ac:12:00:0a` and return frames are not switched onto `postgres_main`.
-4. Done when `GET /webhook/api/periods` is **401 `TOKEN_MISSING`** and n8n's restart counter stops climbing.
+1. Dumps: `epe_2026` (25 table-data entries) and the whole `postgres` DB (n8n + 2025 archive, 64) via `pg_dump -Fc` → `backups/2026-12-06-mac-fix/`, md5 `9b0d7b55…` / `51a64ff4…` equal on VPS and Mac; VPS copies removed, `/root/epe_stand_tmp` empty.
+2. `postgres_n8n`: `network disconnect` + API connect with `IPv4Address 172.18.0.4`, alias `postgres`, MAC `02:42:ac:12:00:04`. `StartedAt` unchanged (no Postgres restart).
+3. `n8n-n8n-1`: reconnect at fixed `172.18.0.10` (MAC `:0a`). Its pool had opened a few seconds before the move and then timed out, so one `docker restart` (`RestartCount` reset to 0).
+4. Restart test: `docker restart postgres_n8n` → MAC stayed `:04`; n8n logged 2 timeouts during the restart and recovered without a restart.
 
-Tracked as BUG-082.
+## After
+
+| Check | Result |
+|---|---|
+| Site | 200 |
+| `GET /webhook/api/periods`, `/api/employees` | 401 `TOKEN_MISSING` |
+| `POST /webhook/auth/login` (fake user) | 401 «Неверный email или пароль» (real DB read) |
+| n8n | 37 activated = 37 active; Auth Guard `active=false`, `updatedAt 2026-08-18 16:34:30.674` |
+| `epe_2026` | 89 / 183 / 611 / 0 / 0, periods unchanged |
+| 2025 archive (`postgres.performance_db`) | 73 / 234 / 644 / 3 |
+| `postgres_main` | bridge `.2` accepting; host `:5431` open |
+| `redis_prod` | PONG; n8n → redis TCP ok |
+| Portainer `:9000`, n8n `:5678/healthz` | 200 |
+
+Network now: `postgres_main .2 :03`, `postgres_n8n .4 :04`, `redis_prod .5 :05`, `n8n .10 :0a`.
+
+Residual risk (BUG-083): `postgres_main` keeps a pinned `:03`; n8n's `.10` is not in the Portainer stack file, so a redeploy can land on `.3` again. No monitoring caught an 11-day outage.

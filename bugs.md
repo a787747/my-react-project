@@ -5,7 +5,7 @@
 |--------|-------|
 | 🔴 Open | 33 |
 | 🟡 In Progress | 0 |
-| 🟢 Closed | 48 |
+| 🟢 Closed | 49 |
 
 ---
 
@@ -887,10 +887,21 @@
   boundary «anything not decided: surface, do not resolve».
 
 ### BUG-082: n8n cannot reach Postgres — three containers share one MAC, API returns 502
-- Status: 🔴 OPEN
+- Status: 🟢 CLOSED (2026-12-06 16:13 UTC)
 - Severity: 🚨 Critical (production API down; campaign data is intact)
 - Location: VPS `92.51.45.147`, Docker network `n8n_default` (`br-d03873d6a391`). `postgres_n8n` (IP `172.18.0.4`) and `postgres_main` (IP `172.18.0.2`) have `Config.MacAddress` pinned to `02:42:ac:12:00:03`. `n8n-n8n-1` has IP `172.18.0.3`, so Docker assigns it that same MAC. Measured 2026-12-06 16:02–16:07 UTC.
 - Description: Caddy and the static portal are up. `postgres_n8n` is up and accepts connections on its own socket and on the host (`127.0.0.1:5432` TCP ok). n8n is in a restart loop (`RestartCount` 51929 at 16:07 UTC) logging `connect EHOSTUNREACH 172.18.0.4:5432`. Public `GET /webhook/api/periods` is **502**; Caddy logs `connection reset by peer` to `172.17.0.1:5678`. The bridge FDB can point MAC `02:42:ac:12:00:03` at only one veth, so frames for the database are delivered to the wrong container, and from n8n the resolved MAC is its own interface. Retained n8n logs are this error continuously from **2026-12-02 21:00 UTC**; 17739 of those lines vs 51929 restarts, at the observed rate, lines up with the loop starting at the **2026-11-25 10:56 UTC** host reboot. No older n8n log is on disk. Not changed this session.
 - Why it matters: the site shell loads and the certificate is valid (until 2027-01-16), but no login or campaign read/write works. `epe_2026` itself is readable inside the container: 89 users, 183 evaluations, 611 scores, 0 corrections, 0 period_results; H1-2026 id 2 still `active` / started `2026-08-26 10:08:54Z`; last `evaluations.updated_at` is `2026-10-20 05:23:37Z`. Daily backup `OK 2026-12-06T00:20:01Z`.
-- How to fix: do not touch `postgres_main` (not this project's container). Recreate **only** `postgres_n8n` on the same volume with a unique MAC `02:42:ac:12:00:04`, and move `n8n-n8n-1` off IP `.3` (proposed `172.18.0.10`, auto MAC `02:42:ac:12:00:0a`) so return traffic is not switched to `postgres_main`. Take a fresh `epe_2026` dump first. Success is `GET /webhook/api/periods` → 401 `TOKEN_MISSING`, not 502, and n8n `RestartCount` stays put.
+- Fix (2026-12-06): no container recreated, `postgres_main` untouched. Dumps first (`backups/2026-12-06-mac-fix/`, md5 equal VPS/Mac). `postgres_n8n` disconnected and reconnected to `n8n_default` with fixed IP `172.18.0.4`, alias `postgres`, MAC `02:42:ac:12:00:04` (no Postgres restart at that step). `n8n-n8n-1` reconnected at fixed IP `172.18.0.10` (MAC `:0a`), then restarted once to drop its stale connection pool.
+- Verification: public `GET /webhook/api/periods` and `/api/employees` → 401 `TOKEN_MISSING`; `POST /webhook/auth/login` with fake credentials → 401 «Неверный email или пароль»; 37 workflows activated = 37 active in `workflow_entity`; Auth Guard still `2026-08-18 16:34:30.674`; `epe_2026` 89/183/611/0/0 and archive 73/234/644/3 unchanged; `postgres_main` ↔ `postgres_n8n` both `pg_isready` ok; redis PONG; Portainer and n8n healthz 200. Controlled `postgres_n8n` restart: MAC stayed `:04`, n8n recovered without a restart.
+- Residual risk: BUG-083.
+- Source: `docs/PROD_API_DOWN_2026-12-06.md`.
+
+### BUG-083: The duplicate-MAC trap can come back on a stack redeploy
+- Status: 🔴 OPEN
+- Severity: ⚠️ High (would repeat the BUG-082 outage)
+- Location: VPS `n8n_default`; `postgres_main` (`Config.MacAddress` and endpoint `DesiredMacAddress` = `02:42:ac:12:00:03`); Portainer stack 5 file `/var/lib/docker/volumes/portainer_data/_data/compose/5/docker-compose.yml` (no `ipv4_address` for n8n); `postgres_n8n` still carries a stale `Config.MacAddress` `:03` in `config.v2.json` (the endpoint MAC `:04` won on a restart test).
+- Description: `postgres_main` is not this project's container and still holds MAC `:03` permanently. Any container that later receives IP `172.18.0.3` gets that MAC too. n8n's `.10` is pinned on the current container only: a Portainer redeploy recreates it with a dynamic IP, and `.3` is free.
+- Why it matters: one redeploy or recreate landing on `.3` repeats the 11-day API outage with no alert.
+- How to fix: (a) add `ipv4_address: 172.18.0.10` for `n8n` under `networks: n8n_default` in the Portainer stack through the Portainer UI; (b) the owner of `postgres_main` recreates it without a pinned MAC; (c) later, move `postgres_n8n` off `postgres:latest` + anonymous volume onto a digest-pinned, named-volume definition. Add an external probe on `/webhook/api/periods` that alarms on anything except 401.
 - Source: `docs/PROD_API_DOWN_2026-12-06.md`.
