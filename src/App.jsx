@@ -171,7 +171,7 @@ function AppContent() {
     <div className="flex min-h-screen bg-surface-raised">
       {user && <Sidebar user={user} />}
       {user && <SessionExpiryWarning />}
-      <div className={user ? 'lg:ml-64 flex-1 min-h-screen' : 'flex-1 min-h-screen'}>
+      <div className={user ? 'lg:ml-64 flex-1 min-w-0 min-h-screen' : 'flex-1 min-w-0 min-h-screen'}>
         <Suspense fallback={<LoadingSpinner text="Загрузка страницы..." />}>
         <Routes>
           {GuidePreview && (

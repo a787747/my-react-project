@@ -390,7 +390,7 @@ const Sidebar = ({ user }) => {
       </div>
 
       {/* Desktop Sidebar */}
-      <div className="hidden lg:flex w-64 bg-sidebar-bg h-screen flex-col text-white fixed left-0 top-0 border-r border-slate-800">
+      <div className="hidden lg:flex w-64 bg-sidebar-bg h-screen flex-col text-white fixed left-0 top-0 z-20 border-r border-slate-800">
         <SidebarContent />
       </div>
 
